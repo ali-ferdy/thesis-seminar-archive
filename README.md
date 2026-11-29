@@ -1,143 +1,128 @@
-# Thesis Seminar Archive \& Monitoring System
+# Thesis Seminar Archive & Monitoring System
 
-An operational tracking, digital archiving, and data quality monitoring system for undergraduate thesis seminars in Mathematics and Actuarial Science.
+A structured digital archiving, operational scheduling, and data quality monitoring system for undergraduate thesis seminars in Mathematics and Actuarial Science.
 
 **Live Dashboard:** [Seminar Monitoring Dashboard on Tableau Public](https://public.tableau.com/app/profile/ferdy.aliansyah/viz/SeminarMonitoringDashboard/01_Operational_Overview)
 
-\---
+---
 
 ## Overview
 
-Academic seminar schedules are frequently announced via unstructured text messages and logged in loosely formatted spreadsheets, leading to duplicate entries, inconsistent thesis titles, and missing timestamps. This project structures that workflow into two separated tracks: an automated scheduling pipeline for daily operations and a relational PostgreSQL archive with automated validation rules feeding an anonymized Tableau Public dashboard.
+Undergraduate thesis seminar schedules often circulate as unstructured broadcast messages (*jarkoman*) and loosely managed spreadsheets, creating manual calendar entry, duplicate submissions, conflicting thesis titles, and incomplete timestamps.
 
-**Key Focus Areas:**
+This project separates daily operational scheduling from long-term structured archiving:
 
-* Relational database modeling across staging, reference, core, and audit layers
-* Structured digital archiving and batch synchronization
-* Automated data quality validation prior to public reporting
-* Privacy-by-design separation between operational records and analytical views
+- **Operational Scheduling Track:** Extracts structured metadata from incoming seminar broadcasts via regex parsing in Google Apps Script and syncs events directly to Google Calendar.
+- **Structured Archive & Monitoring Track:** Curates records into a normalized PostgreSQL database (`staging`, `reference`, `core`, and `audit` layers), runs automated data quality checks, and exports anonymized operational views to Tableau Public.
 
-\---
+---
 
 ## System Architecture
 
-\~\~\~text
-Google Forms (Student Seminar Announcements)
+```text
+Google Forms (Broadcast / Jarkoman Submissions)
         |
         v
-Google Sheets: Operational Log (11 columns: Timestamp, Name, NIM, Supervisors, Venue, etc.)
-   |                                           |
-   | (Google Apps Script:                      | (Curation \& Enrichment:
-   |  Regex Extraction \& Calendar Sync)        |  Strip PII/Venue, Derive Major \& Cohort,
-   v                                           |  Classify Thesis Group \& Topic)
-Google Calendar                                v
-("Seminar Hasil Tracker")            Curated Archive CSV
-                                               |
-                                               v
-                                     Python ETL Pipeline
-                                     (ISO-First Date Parser, Upsert \& Audit Snapshot)
-                                               |
-                                               v
-                                     PostgreSQL (`thesis\_monitor`, schema: `academic\_ops`)
-                                       ├── Staging Layer (`stg\_seminar\_hasil`)
-                                       ├── Reference Layer (`major`, `cohort`, `topic`)
-                                       ├── Core Layer (`student`, `thesis`, `seminar`)
-                                       └── Audit Layer (`dq\_audit\_log`)
-                                               |
-                                               v
-                                     Anonymized SQL Views -> Tableau Public (3-Page Dashboard)
-\~\~\~
+Google Apps Script (Regex Parsing & Text Sanitization)
+        |
+        v
+Google Sheets: Operational Log (11 columns)
+   |                                        |
+   | (Calendar Sync Automation)             | (Archive Curation: strip PII/venue,
+   v                                        |  map Major/Cohort, classify Group & Topic)
+Google Calendar                             v
+                                  Curated Archive CSV
+                                            |
+                                            v
+                                  Python ETL & PII Guard (Private)
+                                            |
+                                            v
+                                  PostgreSQL (thesis_monitor, schema: academic_ops)
+                                    |-- Staging   : stg_seminar_hasil
+                                    |-- Reference : cohort, major, topic
+                                    |-- Core      : student, thesis, seminar
+                                    |-- Audit     : dq_audit_log
+                                            |
+                                            v
+                                  Anonymized SQL Views -> Tableau Public (3 Pages)
+```
 
-\---
+---
 
-## Database Design (`academic\_ops`)
+## Database Design (`academic_ops`)
 
-The relational schema in PostgreSQL separates raw ingestion from normalized operational entities and quality logs. Full DDL definitions and views are documented in the `sql/` directory.
+The `academic_ops` schema normalizes seminar records into eight tables and four active views (full DDL and view definitions are documented in [`sql/`](sql/)).
 
-|Layer|Objects|Purpose|
-|-|-|-|
-|**Staging**|`stg\_seminar\_hasil`|Captures raw curated imports before normalization and deduplication|
-|**Reference**|`major`, `cohort`, `topic`|Standardized lookup tables with case-insensitive uniqueness on research topics|
-|**Core**|`student`, `thesis`, `seminar`|Normalized entities enforcing referential integrity and valid thesis group constraints|
-|**Audit**|`dq\_audit\_log`|Persists batch-level row counts, validation issue counts, and schedule completeness|
-|**Views**|`vw\_seminar\_current`, `vw\_tableau\_seminar\_ops`, `vw\_tableau\_dq\_current`, `vw\_tableau\_dq\_history`|Resolves latest schedule per thesis via window functions, strips PII, maps English labels, and feeds Tableau|
+| Layer | Objects | Role |
+| :--- | :--- | :--- |
+| **Staging** | `stg_seminar_hasil` | Captures raw batch imports for auditing prior to normalization |
+| **Reference** | `cohort`, `major`, `topic` | Controlled lookup tables with case-insensitive topic uniqueness (`uq_topic_name_lower`) |
+| **Core** | `student`, `thesis`, `seminar` | Normalized entities enforcing referential integrity and allowed thesis groups (`chk_thesis_group`) |
+| **Audit** | `dq_audit_log` | Persists batch row counts, validation issue counts, and schedule completeness per sync run |
+| **Views** | `vw_seminar_current`, `vw_tableau_seminar_ops`, `vw_tableau_dq_current`, `vw_tableau_dq_history` | Resolves latest seminar per thesis, strips PII, standardizes English labels, and feeds Tableau Public |
 
-\---
+---
 
-## Automation Highlights
+## Data Quality & Validation Rules
 
-To keep operational credentials and institution-specific parsing rules private, automation scripts are not published in this showcase repository. Key engineering safeguards implemented in the private pipeline include:
+Every sync batch runs six automated validation checks in PostgreSQL (`vw_tableau_dq_current`) and records a historical snapshot in `dq_audit_log`. As of the latest sync (`26 Nov 2026`, `391` archived students), all rules report `0` unresolved issues and `100.0%` schedule completeness.
 
-* **Operational Scheduling (Google Apps Script):** Automatically sanitizes Unicode/emoji formatting from announcement text, extracts structured fields via regex, and synchronizes events to Google Calendar with script locking to prevent race conditions.
-* **ETL \& Archiving (Python):** Uses an ISO-first date parser (`YYYY-MM-DD` prioritized, with safe `DD/MM/YYYY` fallback) to prevent month-day swaps, performs idempotent upserts into PostgreSQL, logs audit snapshots per run, and enforces a pre-export PII guardrail that aborts if restricted columns (`student\_id`, `thesis\_title`, `nama`, `nim`) appear in output views.
+| # | Check Category | Data Layer | Purpose | Current Status |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | Missing Seminar Date | Core (`seminar`) | Ensures every recorded seminar has a valid date | 0 (Clean) |
+| 2 | Missing Start Time | Core (`seminar`) | Verifies start time completeness for slot tracking | 0 (Clean) |
+| 3 | Students Without Thesis Record | Core (`student` vs `thesis`) | Maintains referential integrity between student and thesis tables | 0 (Clean) |
+| 4 | Repeated Staging Rows | Staging (`stg_seminar_hasil`) | Detects repeated student entries in raw batch imports | 0 (Consolidated) |
+| 5 | Title Conflicts per Student ID | Staging (`stg_seminar_hasil`) | Catches inconsistent thesis titles across submissions | 0 (Resolved) |
+| 6 | Multiple Seminar Dates per Thesis | Core (`seminar`) | Flags reschedules or duplicate seminar dates per thesis | 0 (Resolved) |
 
-\---
-
-## Data Quality \& Validation Rules
-
-Every sync run executes six automated checks in PostgreSQL (`vw\_tableau\_dq\_current`) to surface structural and content anomalies prior to reporting. As of the latest sync (`26 Nov 2026`, `391` archived students), all checks report `0` unresolved issues and `100.0%` schedule completeness.
-
-|#|Check Category|Data Layer|Purpose|Current Status|
-|:-:|-|-|-|-|
-|1|Missing Seminar Date|Core (`seminar`)|Ensures every recorded seminar has a valid date|0 (Clean)|
-|2|Missing Start Time|Core (`seminar`)|Verifies schedule time completeness for slot tracking|0 (Clean)|
-|3|Students Without Thesis Record|Core (`student` vs `thesis`)|Maintains referential integrity between student and thesis tables|0 (Clean)|
-|4|Repeated Staging Rows|Staging (`stg\_seminar\_hasil`)|Detects duplicate imports from source spreadsheets|0 (Consolidated)|
-|5|Title Conflicts per Student ID|Staging (`stg\_seminar\_hasil`)|Catches inconsistent thesis titles across multiple syncs|0 (Resolved)|
-|6|Multiple Seminar Dates per Thesis|Core (`seminar`)|Flags duplicate seminar records linked to one thesis|0 (Resolved)|
-
-\---
+---
 
 ## Dashboard Views
 
-### 1\. Operational Overview
+### 1. Operational Overview
+Tracks core workload metrics (Total Students, Avg. Seminars/Month, Daily Peak Load, Max Concurrent Slot), monthly seminar volume with a dynamic July 2024 complete-archive cutoff, and distribution by cohort and major.
 
-Tracks core workload metrics (Total Students, Avg. Seminars/Month, Daily Peak Load, Max Concurrent Slot), monthly volume with a dynamic July 2024 complete-archive cutoff, and distribution by cohort and major.
+![Operational Overview](assets/01_operational_overview.png)
 
-!\[Operational Overview](assets/01\_operational\_overview.png)
+### 2. Schedule & Topic
+Highlights day-and-hour schedule density, top 5 busiest seminar dates, thesis group share across cohorts, and top 15 research topics.
 
-### 2\. Schedule \& Topic
+![Schedule and Topic](assets/02_schedule_and_topics.png)
 
-Visualizes a day-and-hour schedule density heatmap, top 5 busiest seminar dates, thesis group share across cohorts, and top 15 research topics.
+### 3. Data Quality & Log
+Displays live validation status across all six audit rules alongside batch-level pipeline sync history (`Run #1` through `Run #4`).
 
-!\[Schedule and Topic](assets/02\_schedule\_and\_topics.png)
+![Data Quality and Log](assets/03_data_quality_log.png)
 
-### 3\. Data Quality \& Log
+---
 
-Reports live validation status across all six PostgreSQL audit checks alongside batch-level sync history and completeness tracking.
+## Automation Highlights (Private Scripts)
 
-!\[Data Quality and Log](assets/03\_data\_quality\_log.png)
+To keep operational workflows protected while documenting system design, the ETL and Apps Script source files are maintained privately. Key controls implemented in those scripts include:
 
-\---
+- **Broadcast Extraction & Calendar Sync:** Strips invisible Unicode characters, emojis, and chat formatting before extracting schedule fields via regex and syncing to Google Calendar with execution locking.
+- **Safe Date Parsing:** Enforces ISO-first (`YYYY-MM-DD`) parsing with `DD/MM/YYYY` fallback to prevent month-day swaps during ingestion.
+- **Automated Audit Logging:** Computes all six quality metrics and schedule completeness directly inside PostgreSQL on every batch run.
+- **Runtime PII Guard:** Cross-checks exported columns before writing Tableau CSVs and aborts export if sensitive columns (`student_id`, `thesis_title`, `nama`, `nim`) appear.
+
+---
+
+## Repository Contents
+
+- [`sql/01_schema_tables.sql`](sql/01_schema_tables.sql): Table definitions, constraints, and indexes across staging, reference, core, and audit layers.
+- [`sql/02_views_tableau.sql`](sql/02_views_tableau.sql): Latest-seminar resolver (`vw_seminar_current`) and anonymized operational view (`vw_tableau_seminar_ops`).
+- [`sql/03_dq_audit_checks.sql`](sql/03_dq_audit_checks.sql): Six automated data quality checks (`vw_tableau_dq_current`) and sync audit history view (`vw_tableau_dq_history`).
+- [`assets/`](assets/): Dashboard screenshots rendered in this documentation.
 
 ## Tech Stack
 
-* **Database \& Validation:** PostgreSQL, SQL
-* **Automation \& ETL:** Python (`pandas`, `psycopg2`), Google Sheets, Google Apps Script, Google Calendar
-* **Visualization:** Tableau Public
+- **Database:** PostgreSQL
+- **Automation & ETL:** Python, SQL, Google Apps Script, Google Forms, Google Sheets, Google Calendar
+- **Monitoring:** Tableau Public
 
-\---
+## Notes & Usage Notice
 
-## Repository Structure
-
-\~\~\~text
-thesis-seminar-archive/
-├── README.md
-├── sql/
-│   ├── 01\_schema\_tables.sql        # Schema and DDL for 8 staging, reference, core, and audit tables
-│   ├── 02\_views\_tableau.sql        # Latest-schedule deduplication and anonymized Tableau operational view
-│   └── 03\_dq\_audit\_checks.sql      # Automated 6-rule data quality view and audit history view
-└── assets/
-    ├── 01\_operational\_overview.png
-    ├── 02\_schedule\_and\_topics.png
-    └── 03\_data\_quality\_log.png
-\~\~\~
-
-\---
-
-## Privacy, Archive Coverage \& Usage Notes
-
-* **Privacy:** Student names, student IDs (NIM), supervisor names, and full thesis titles are excluded from all public views and exports. Raw datasets and operational automation scripts are maintained privately.
-* **Archive Coverage:** Records prior to July 2024 represent a partial archive; complete operational tracking begins from July 2024 onward.
-* **Usage Notice:** All rights reserved. This repository is published strictly for portfolio documentation and case-study review, not for redistribution or deployment.
-
+- **Privacy:** Student names, student IDs (NIM), supervisor names, venues, and full thesis titles are excluded from all public views and exports.
+- **Archive Coverage:** Records prior to July 2024 represent a partial archive; complete tracking begins in July 2024.
+- **Usage Notice:** All Rights Reserved. This repository is published strictly for portfolio documentation and case study review, not for redistribution or reuse without permission.
