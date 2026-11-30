@@ -65,7 +65,7 @@ The `academic_ops` schema normalizes seminar records into eight tables and four 
 
 ## Data Quality & Validation Rules
 
-Every sync batch runs six automated validation checks in PostgreSQL (`vw_tableau_dq_current`) and records a historical snapshot in `dq_audit_log`. As of the latest sync (`26 Nov 2026`, `384` archived students), all rules report `0` unresolved issues and `100.0%` schedule completeness.
+Every sync batch runs six automated validation checks in PostgreSQL (`vw_tableau_dq_current`) and records a historical snapshot in `dq_audit_log`. As of the latest sync (`26 Nov 2026`, `383` archived students), all rules report `0` unresolved issues and `100.0%` schedule completeness.
 
 | # | Check Category | Data Layer | Purpose | Current Status |
 | :-: | :--- | :--- | :--- | :--- |
