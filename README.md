@@ -83,17 +83,17 @@ Every sync batch runs six automated validation checks in PostgreSQL (`vw_tableau
 ### 1. Operational Overview
 Tracks core workload metrics (Total Students, Avg. Seminars/Month, Daily Peak Load, Max Concurrent Slot), monthly seminar volume with a dynamic July 2024 complete-archive cutoff, and distribution by cohort and major.
 
-![Operational Overview](assets/01_operational_overview.png)
+![Operational Overview](assets/01_Operational_Overview.png)
 
 ### 2. Schedule & Topic
 Highlights day-and-hour schedule density, top 5 busiest seminar dates, thesis group share across cohorts, and top 15 research topics.
 
-![Schedule and Topic](assets/02_schedule_and_topics.png)
+![Schedule and Topic](assets/02_Schedule_and_Topics.png)
 
 ### 3. Data Quality & Log
 Displays live validation status across all six audit rules alongside batch-level pipeline sync history (`Run #1` through `Run #4`).
 
-![Data Quality and Log](assets/03_data_quality_log.png)
+![Data Quality and Log](assets/03_Data_Quality_Log.png)
 
 ---
 
